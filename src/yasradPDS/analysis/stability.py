@@ -1,124 +1,179 @@
 # 2 dof pendulum for shroud line stiffness
-import scipy
+from scipy.integrate import solve_ivp
 import numpy as np
 import math
-# from yasradPDS.systems.system import system  # commented out: "system" does not exist, broke the import
 from yasradPDS.systems.system import UnknownValueError, System
+from yasradPDS.utils.constants import PhysicalConstants
 from dataclasses import dataclass
 #this is just a general idea for now simulation Parameters are 100% going to change as we scale things
 
+
 @dataclass
-class SimulationParams:
-    # Masses
+class MainSwingParams:
     canopy_mass: float
-    payload_mass: float
-
-    # Geometry
-    canopy_diameter: float
-    line_length: float
-
-    # Aerodynamics
+    rocket_mass: float
+    drag_coefficient: float
+    suspension_length: float
     drag_area: float
-    air_density: float = 1.225
-
-    # Suspension
-    spring_constant: float = 0.0
-    damping_coefficient: float = 0.0
-
-    # Rotation for later models   
-    canopy_inertia: float | None = None
-    aerodynamic_stiffness: float | None = None
-    rotational_damping: float | None = None
-
-# Helper method to get rid of None type: will likely move this to System later
-def get_float(system: System, stage: int, name: str) -> float:
-    value = system.get(stage, name) # raises UnknownValueError if None
-    if not isinstance(value, (int, float)):
-        raise TypeError(f"stage {stage} {name} should be a number, got {type(value).__name__}")
-    return float(value)
+    air_density: float = PhysicalConstants.BASE_RHO
+    gravity: float = PhysicalConstants.G
 
 
-def build_simulation_params(parachute, stage: int = 1, *, canopy_mass: float | None = None, line_length: float | None = None) -> SimulationParams:
-    if canopy_mass is None:
-        canopy_mass = get_float(parachute, stage, "canopy_mass") # turn into float
-    if line_length is None:
-        line_length = get_float(parachute, stage, "shroud.length")
-    if canopy_mass <= 0 or line_length <= 0: # "x" is not None is not needed anymore
-        raise ValueError("canopy_mass and line_length must be greather than zero.")
-
-    spring_constant = (
-        parachute.get(stage, "shroud.count")
-        * parachute.get(stage, "shroud.break_strength")
-        / parachute.get(stage, "shroud.max_epsilon")
-        / line_length
-    )
-    return SimulationParams(
-        canopy_mass=canopy_mass,
-        payload_mass=parachute.get(stage, "total_mass"),
-        canopy_diameter=parachute.get(stage, "main_diameter"),
-        line_length=line_length,
-        drag_area=parachute.get(stage, "CD") * parachute.get(stage, "area"),
-        spring_constant=spring_constant,
-    )
-    
-
-def Line_Lengths_Attachments(canopy_center : tuple , 
-canopy_tilt : float , attachment_spacing: float , rocket_position : tuple) -> tuple:
-    left_attachment = (canopy_center[0] - attachment_spacing * 0.5 * math.cos(canopy_tilt),
-    canopy_center[1] - attachment_spacing * 0.5 * math.sin(canopy_tilt))
-
-    right_attachment = (canopy_center[0] + attachment_spacing * 0.5 * math.cos(canopy_tilt),
-    canopy_center[1] + attachment_spacing * 0.5 * math.sin(canopy_tilt))
-
-    # Left then right line
-    line_lengths = (math.dist(rocket_position, left_attachment),
-    math.dist(rocket_position, right_attachment))
-
-    return left_attachment , right_attachment , line_lengths
-
-def line_stretch(current_length: float, unstretched_length: float) -> float:
-    return current_length - unstretched_length
-
-def line_tension(stretch: float, stiffness: float) -> float:
-    return stiffness * max(0.0, stretch)
-
-def line_force(rocket_position: tuple,attachment_point: tuple,tension: float) -> tuple:
-    # Vector pointing from the rocket toward the attachment point
-    dx = attachment_point[0] - rocket_position[0]
-    dz = attachment_point[1] - rocket_position[1]
-
-    length = math.hypot(dx, dz)
-
-    if length == 0:
-        raise ValueError("Cannot calculate line direction: length is zero")
-
-    # Unit direction vector multiplied by tension
-    force_x = tension * dx / length
-    force_z = tension * dz / length
-
-    return force_x, force_z
-
-def rocket_acceleration(mass: float , left_force: tuple , right_force: tuple, gravity: float = 9.81)->tuple:
-    if(mass<=0):
-        raise TypeError("Mass cannot be less than or equal zero")
-
-    net_force_x = left_force[0] + right_force[0]
-    net_force_z = left_force[1] + right_force[1] - mass * gravity
-    acceleration_x = net_force_x / mass
-    acceleration_z = net_force_z / mass
-
-    return acceleration_x, acceleration_z
-
-
-def simulation(
+def build_simulation_params(
     system: System,
     stage: int,
-    rocket_position: tuple,
-    rocket_velocity: tuple,
-    duration: float,
-    dt: float):
-
+    *,
+    suspension_length: float,
+    canopy_mass: float | None = None,
+) -> MainSwingParams:
+    """Read stage values and use the supplied taut suspension length in metres."""
+    if canopy_mass is None:
+        try:
+            canopy_mass = system.get(stage, "canopy_mass")
+        except UnknownValueError as error:
+            raise ValueError("Supply canopy_mass in kilograms for this stage.") from error
     rocket_mass = system.get(stage, "total_mass")
-    canopy_diameter = system.get(stage, "main_diameter")
-    line_length = system.get(stage, "shroud.length")
-    total_shroud_stiffness = system.get(stage, "shroud.k")
+    drag_coefficient = system.get(stage, "CD")
+    drag_area = drag_coefficient * system.get(stage, "area")
+
+    for name, value in (
+        ("canopy_mass", canopy_mass),
+        ("rocket_mass", rocket_mass),
+        ("suspension_length", suspension_length),
+        ("drag_area", drag_area),
+    ):
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{name} must be positive and finite.")
+
+    return MainSwingParams(
+        canopy_mass=canopy_mass,
+        rocket_mass=rocket_mass,
+        suspension_length=suspension_length,
+        drag_area=drag_area,
+        drag_coefficient=drag_coefficient,
+    )
+
+
+def suspension_geometry(canopy_pos, rocket_pos):
+    canopy_pos = np.asarray(canopy_pos, dtype=float)
+    rocket_pos = np.asarray(rocket_pos, dtype=float)
+
+    displacement = rocket_pos - canopy_pos
+    length = np.linalg.norm(displacement)
+
+    if length == 0:
+        raise ValueError("Canopy and rocket positions must be different.")
+
+    return length, displacement / length
+
+
+def canopy_drag(canopy_velocity, wind, air_density, drag_area):
+    canopy_velocity = np.asarray(canopy_velocity, dtype=float)
+    wind = np.asarray(wind, dtype=float)
+
+    u = canopy_velocity - wind
+    speed = np.linalg.norm(u)
+    force_drag = -0.5 * air_density * drag_area * speed * u
+
+    return force_drag
+
+def suspension_tension(length, n, relative_velocity, drag, canopy_mass, rocket_mass):
+    speed_squared = np.dot(relative_velocity, relative_velocity)
+    inward_acceleration = speed_squared / length
+    drag_acceleration_along_line = np.dot(n, drag) / canopy_mass
+    inverse_mass_sum = 1/canopy_mass + 1/rocket_mass
+
+    return (inward_acceleration - drag_acceleration_along_line) / inverse_mass_sum
+
+def body_accelerations(n, tension, drag, canopy_mass, rocket_mass, gravity):
+    """Return the canopy and rocket accelerations in m/s²."""
+    gravity_vector = np.array([0.0, 0.0, -gravity])
+    drag = np.asarray(drag, dtype=float)
+
+    # n points from the canopy toward the rocket.
+    line_force_on_canopy = tension * np.asarray(n, dtype=float)
+    line_force_on_rocket = -line_force_on_canopy
+
+    canopy_acceleration = gravity_vector + (drag + line_force_on_canopy) / canopy_mass
+    rocket_acceleration = gravity_vector + line_force_on_rocket / rocket_mass
+
+    return canopy_acceleration, rocket_acceleration
+
+def sim(params, times, swing_deg=0.0, wind=(0.0, 0.0, 0.0)):
+    times = np.asarray(times, dtype=float)
+    wind = np.asarray(wind, dtype=float)
+    length = params.suspension_length
+
+    angle = np.radians(swing_deg)
+    canopy_start = np.zeros(3)
+    rocket_start = length * np.array([np.sin(angle), 0.0, -np.cos(angle)])
+
+    total_mass = params.canopy_mass + params.rocket_mass
+    terminal_speed = np.sqrt(
+        2 * total_mass * params.gravity / (params.air_density * params.drag_area)
+    )
+    start_velocity = wind + np.array([0.0, 0.0, -terminal_speed])
+
+    initial_state = np.concatenate(
+        (canopy_start, start_velocity, rocket_start, start_velocity)
+    )
+
+    def line_loads(state):
+        canopy_pos, canopy_vel, rocket_pos, rocket_vel = state.reshape(4, 3)
+        _, n = suspension_geometry(canopy_pos, rocket_pos)
+        drag = canopy_drag(canopy_vel, wind, params.air_density, params.drag_area)
+        tension = suspension_tension(
+            length, n, rocket_vel - canopy_vel, drag,
+            params.canopy_mass, params.rocket_mass,
+        )
+        return n, drag, tension
+
+    def rhs(t, state):
+        _, canopy_vel, _, rocket_vel = state.reshape(4, 3)
+        n, drag, tension = line_loads(state)
+        canopy_accel, rocket_accel = body_accelerations(
+            n, tension, drag, params.canopy_mass, params.rocket_mass, params.gravity
+        )
+        return np.concatenate((canopy_vel, canopy_accel, rocket_vel, rocket_accel))
+
+    def slack_event(t, state):
+        return line_loads(state)[2]
+
+    slack_event.terminal = True
+    slack_event.direction = -1
+
+    result = solve_ivp(
+        rhs, (times[0], times[-1]), initial_state, t_eval=times,
+        events=slack_event, rtol=1e-8, atol=1e-10,
+    )
+    if not result.success:
+        raise RuntimeError(result.message)
+
+    canopy_positions = result.y[0:3].T
+    rocket_positions = result.y[6:9].T
+    offset = rocket_positions - canopy_positions
+
+    distances = np.linalg.norm(offset, axis=1)
+    if not np.allclose(distances, length, rtol=1e-5, atol=1e-8):
+        raise RuntimeError("The simulated separation drifted from the fixed length.")
+
+    swing_angles = np.degrees(
+        np.arctan2(np.linalg.norm(offset[:, :2], axis=1), -offset[:, 2])
+    )
+    return result.t, canopy_positions, rocket_positions, swing_angles
+
+
+if __name__ == "__main__":
+    from matplotlib import pyplot as plt
+    from yasradPDS.interface.cli import _load_system
+
+    _, system = _load_system("system.json")
+    # The sample leaves these values unknown. Use illustrative inputs for this run.
+    params = build_simulation_params(system, stage=1, canopy_mass=1.0, suspension_length=2.0)
+
+    t, _, _, swing = sim(params, np.linspace(0, 15, 301), swing_deg=70 ,(5.0,4.0,3.0))
+    plt.plot(t, swing)
+    plt.title("Illustrative main parachute swing")
+    plt.xlabel("Time (s)")
+    plt.ylabel("Swing angle (degrees)")
+    plt.show()
