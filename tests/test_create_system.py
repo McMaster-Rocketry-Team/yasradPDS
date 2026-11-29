@@ -10,7 +10,7 @@ from click.testing import CliRunner
 
 from yasradPDS.interface.cli import cli
 
-SAMPLE = Path(__file__).parents[1] / "system.json"
+SAMPLE = Path(__file__).parents[1] / "src/yasradPDS/config/system.json"
 
 
 def run_create_system(inputs: dict | str):
@@ -33,10 +33,11 @@ def assert_clean_error(result, message: str):
 
 
 def test_sample_builds():
-    result = run_create_system(sample())
+    inputs = sample()
+    result = run_create_system(inputs)
     print(result.output)
     assert result.exit_code == 0, result.output
-    assert "Created system 'Test Dual Deploy' with 2 stages" in result.output
+    assert f"Created system {inputs['name']!r} with 2 stages" in result.output
     assert "[drogue]" in result.output and "[main]" in result.output
 
 
