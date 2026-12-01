@@ -36,9 +36,9 @@ def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int):
     # Convert datetime to UTC time
 
     date = date.astimezone(timezone.utc)
-    if(date - init_time > timedelta(hours = 360)):
+    if(date - init_time >  timedelta(hours = 360)):
         raise ValueError("date must be within the next 14 days of current UTC time, otherwise ensemble data does not exist")
-    if(date - init_time < datetime.today().astimezone(timezone.utc)):
+    if(date < datetime.today().astimezone(timezone.utc)):
         raise ValueError("Getting past forecast data is currently unsupported")
     if(num_ensembles > 31):
         raise ValueError("NOAA GEFS 0.5° only has 31 Ensemble Members")
@@ -68,47 +68,40 @@ def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int):
     part2 = f"%2F{cycle2}%2Fatmos%2Fpgrb2ap5&file="
     part3 = ".pgrb2a.0p50."
 
-    #The data that we want, rocketpy only needs HGT
-    values = "&var_HGT=on&var_TMP=on&var_UGRD=on&var_VGRD=on&all_lev=on"
+    #The data that we want
+    values = "&var_HGT=on&var_TMP=on&var_UGRD=on&var_VGRD=on&lev_1000_mb=on&lev_925_mb=on&lev_850_mb=on&lev_700_mb=on&lev_500_mb=on&lev_300_mb=on&lev_250_mb=on&lev_200_mb=on&lev_100_mb=on&lev_50_mb=on&lev_10_mb=on"
 
     # The day
     date_part = init_cycle_time.strftime("%Y%m%d")
 
     delta = date - init_cycle_time
     forecast_hours = delta.total_seconds() / 3600
-    start_hour = int(round(forecast_hours / 3) * 3)
+    hour = int(round(forecast_hours / 3) * 3)
 
-    # Generate more forecasts
-    hours = range(start_hour, start_hour + 9, 3)
 
     urls = []
 
     for i in range(num_ensembles):
 
         ensemble_member = "gec00" if i == 0 else f"gep{i:02d}"
+        forecast = f"f{hour:03d}"
 
-        for hour in hours:
+        url = (
+            part1 + date_part + part2
+            + ensemble_member + "." + cycle
+            + part3 + forecast + values
+        )
 
-            forecast = f"f{hour:03d}"
-
-            url = (
-                part1 + date_part + part2
-                + ensemble_member + "." + cycle
-                + part3 + forecast + values
-            )
-
-            urls.append(url)
+        urls.append(url)
 
     return urls
 
 
-def add_ensembles_to_env(env : Environment):
+def add_ensembles_to_env():
     """
     Appends ensemble data to the specified enviroment
-
-    
     """
-    urls = _get_grib_GEFS_Ensemble_URLs(env.date, 3)
+    urls = _get_grib_GEFS_Ensemble_URLs(datetime.today() + timedelta(days=1), 2)
 
     files = []
     #This will take a while
@@ -123,13 +116,46 @@ def add_ensembles_to_env(env : Environment):
         print(path)
     #Need to add file cleanup, as current files are stored in a temp folder location
     
+
+    #Array of ensemble datasets in xarray format
     ensembles = []
     #This bit needs to be completed
+    lat : int = 48.476151
+    lon : int = -81.330841 % 360
     for i in files:
         ds : xr.Dataset = cfgrib.open_datasets(i, backend_kwargs={"indexpath": ""})
         ensembles.append(ds)
 
-    Environment
+    heights = []
+    wind_u = []
+    wind_v = []
+    temp = []
+    i : xr.Dataset
+    for i in ensembles:
+        n : xr.Dataset
+        for n in i:
+            sliced = n.sel(latitude = lat, longitude = lon, method = "nearest")
+            if "u" in sliced.data_vars:
+                wind_u.append(sliced["u"].values)
+            if "v" in sliced.data_vars:
+                wind_v.append(sliced["v"].values)
+            if "gh" in sliced.data_vars:
+                heights.append(sliced["gh"].values)
+            if "t" in sliced.data_vars:
+                temp.append(sliced["t"].values)
 
-def _xrDataset_to_rocketPyNetCDF4(ensemble_datasets : xr.Dataset, lat : float, lon : float) -> netCDF4.Dataset:
-    pass
+    #Height mappings for the other matrices
+    mean_height = np.mean(a=heights, axis=0)
+
+    #Use these to create environment
+    mean_u = np.mean(a=wind_u, axis = 0)
+    mean_v = np.mean(a=wind_v, axis = 0)
+    mean_t = np.mean(a=temp, axis = 0)
+
+    #Use these to append to stochiastic env
+    std_u = np.std(a=wind_u, axis = 0)
+    std_v = np.std(a=wind_v, axis = 0)
+    std_t = np.std(a=temp, axis = 0)
+
+add_ensembles_to_env()
+
