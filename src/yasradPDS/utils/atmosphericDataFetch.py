@@ -18,8 +18,7 @@ from rocketpy import Environment
 import xarray as xr
 import cfgrib
 from time import sleep
-import netCDF4
-import numpy as np
+from numpy import std, ndarray, mean
 
 def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int):
     """
@@ -74,13 +73,13 @@ def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int):
     # The day
     date_part = init_cycle_time.strftime("%Y%m%d")
 
-    delta = date - init_cycle_time
+    delta = date - init_cycle_time - timedelta(hours=cycle_hour)
     forecast_hours = delta.total_seconds() / 3600
     hour = int(round(forecast_hours / 3) * 3)
 
 
     urls = []
-
+    
     for i in range(num_ensembles):
 
         ensemble_member = "gec00" if i == 0 else f"gep{i:02d}"
@@ -93,16 +92,16 @@ def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int):
         )
 
         urls.append(url)
-
+    print(urls[0])
     return urls
 
 
-def add_ensembles_to_env(env : Environment):
+def add_ensembles_to_env(env : Environment, num_ensembles : int = 10):
     """
     Appends ensemble data to the specified enviroment
     """
     #get GEFS data links
-    urls = _get_grib_GEFS_Ensemble_URLs(env.date)
+    urls = _get_grib_GEFS_Ensemble_URLs(env.date, num_ensembles)
 
     files = []
     #This will take a while as NOMADS requests a delay between requests
@@ -113,7 +112,6 @@ def add_ensembles_to_env(env : Environment):
         #A Delay between requests is requested by NOMAD
         sleep(2)
         files.append(path)
-        print(path)
     #Need to add file cleanup, as current files are stored in a temp folder location
     
 
@@ -152,8 +150,7 @@ def add_ensembles_to_env(env : Environment):
                 temp.append(sliced["t"].values)
 
     #Height mappings for the other matrices
-    mean_height = np.mean(a=heights, axis=0)
-
+    mean_height : ndarray = mean(a=heights, axis=0)
     #NOMADS measurements correlate pressure levels to height mappings, not height mappings to pressure levels
     #these are the levels at which NOMADS measures values at, 1000mb, 925mb, 850mb, 700mb, 500mb, 300mb, 250mb, 200mb, 100mb, 50mb, 10mb
     #Should remain constant
@@ -162,10 +159,9 @@ def add_ensembles_to_env(env : Environment):
     #The following are the lists of means and standard deviations 
 
     #Use these to create environment
-    mean_u = np.mean(a=wind_u, axis = 0)
-    mean_v = np.mean(a=wind_v, axis = 0)
-    mean_t = np.mean(a=temp, axis = 0)
-
+    mean_u : ndarray = mean(a=wind_u, axis = 0)
+    mean_v : ndarray= mean(a=wind_v, axis = 0)
+    mean_t : ndarray= mean(a=temp, axis = 0)
     profile_u = []
     profile_v = []
     profile_t = []
@@ -175,19 +171,26 @@ def add_ensembles_to_env(env : Environment):
         raise ValueError("NOMADS Data did not return 1:1 values for each height")
 
     #Create profiles
-    for i in len(mean_height):
-        profile_u.append((mean_u[i], mean_height[i]))
-        profile_v.append((mean_v[i], mean_height[i]))
-        profile_p.append((pressures[i], mean_height[i]))
-        profile_t.append((mean_t[i], mean_height[i]))
+    for i in range(len(mean_height)):
+        profile_u.append((mean_height[i], mean_u[i]))
+        profile_v.append((mean_height[i], mean_v[i]))
+        profile_p.append((mean_height[i], pressures[i]))
+
+    #0.5 degree gefs ensemble doesn't contain temp data at the 300mb level (5th element)
+    mean_height = mean_height[0:5] + mean_height[6:]
+    for i in range(len(mean_height)):
+        profile_t.append((mean_height[i],mean_t[i] ))
 
     
     #Set the atmospheric model of the env
     env.set_atmospheric_model("custom_atmosphere", pressure=profile_p, wind_u=profile_u, wind_v=profile_v, temperature=profile_t)
 
     #Use these to append to stochiastic environment
-    std_u = np.std(a=wind_u, axis = 0)
-    std_v = np.std(a=wind_v, axis = 0)
-    std_t = np.std(a=temp, axis = 0)
+    std_u = std(a=wind_u, axis = 0)
+    std_v = std(a=wind_v, axis = 0)
+    std_t = std(a=temp, axis = 0)
 
 
+env = Environment(date = datetime.today() + timedelta(days=1), latitude = 48.4761, longitude=-81.330841, timezone="EST", max_expected_height=30000)
+add_ensembles_to_env(env, 3)
+env.info()
