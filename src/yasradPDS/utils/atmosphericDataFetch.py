@@ -18,9 +18,10 @@ from rocketpy import Environment
 import xarray as xr
 import cfgrib
 from time import sleep
+from typing import Any, cast
 from numpy import std, ndarray, mean
 
-def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int):
+def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int) -> list[str]:
     """
     Returns a list URLs leading to each ensemble member's NOAA GEFS 0.5° Ensemble data. 
     Currently does not allow for past weather data/Data beyond 14 days of the present
@@ -78,8 +79,8 @@ def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int):
     hour = int(round(forecast_hours / 3) * 3)
 
 
-    urls = []
-    
+    urls: list[str] = []
+
     for i in range(num_ensembles):
 
         ensemble_member = "gec00" if i == 0 else f"gep{i:02d}"
@@ -96,18 +97,22 @@ def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int):
     return urls
 
 
-def add_ensembles_to_env(env : Environment, num_ensembles : int = 10):
+def add_ensembles_to_env(env : Environment, num_ensembles : int = 10) -> None:
     """
     Appends ensemble data to the specified enviroment
     """
+    # datetime_date is the launch time already converted to UTC with the env's timezone;
+    # env.date is the raw input (naive datetime or tuple)
+    if env.datetime_date is None:
+        raise ValueError("env needs a launch date for ensemble data")
     #get GEFS data links
-    urls = _get_grib_GEFS_Ensemble_URLs(env.date, num_ensembles)
+    urls = _get_grib_GEFS_Ensemble_URLs(env.datetime_date, num_ensembles)
 
-    files = []
+    files: list[str] = []
     #This will take a while as NOMADS requests a delay between requests
-    for i in range(len(urls)):
+    for url in urls:
         #Downloads the Grib files
-        path, http = request.urlretrieve(urls[i])
+        path, _ = request.urlretrieve(url)
 
         #A Delay between requests is requested by NOMAD
         sleep(2)
@@ -116,30 +121,27 @@ def add_ensembles_to_env(env : Environment, num_ensembles : int = 10):
     
 
     #Array of ensemble datasets in xarray format
-    ensembles = []
-    
-    
+    #Each file opens as a list of datasets (cfgrib splits them by level type)
+    ensembles: list[list[xr.Dataset]] = []
+
+
 
     #Append ensemble data in xarray format
-    for i in files:
-        ds : xr.Dataset = cfgrib.open_datasets(i, backend_kwargs={"indexpath": ""})
-        ensembles.append(ds)
+    for file in files:
+        ensembles.append(cfgrib.open_datasets(file, backend_kwargs={"indexpath": ""}))
 
-    lat : float = env.latitude
+    lat : float = cast(float, env.latitude)
     lon : float = env.longitude % 360
 
     #2d arrays of ensemble data
-    heights = []
-    wind_u = []
-    wind_v = []
-    temp = []
-    pressures = []
-    i : xr.Dataset
-    for i in ensembles:
-        n : xr.Dataset
-        for n in i:
+    heights: list[ndarray] = []
+    wind_u: list[ndarray] = []
+    wind_v: list[ndarray] = []
+    temp: list[ndarray] = []
+    for member in ensembles:
+        for ds in member:
             #Select the specific region
-            sliced = n.sel(latitude = lat, longitude = lon, method = "nearest")
+            sliced = ds.sel(latitude = lat, longitude = lon, method = "nearest")
             if "u" in sliced.data_vars:
                 wind_u.append(sliced["u"].values)
             if "v" in sliced.data_vars:
@@ -154,7 +156,7 @@ def add_ensembles_to_env(env : Environment, num_ensembles : int = 10):
     #NOMADS measurements correlate pressure levels to height mappings, not height mappings to pressure levels
     #these are the levels at which NOMADS measures values at, 1000mb, 925mb, 850mb, 700mb, 500mb, 300mb, 250mb, 200mb, 100mb, 50mb, 10mb
     #Should remain constant
-    pressures = [100000, 92500, 85000, 70000, 50000, 30000, 25000, 20000, 10000, 5000, 1000] #in Pa
+    pressures: list[int] = [100000, 92500, 85000, 70000, 50000, 30000, 25000, 20000, 10000, 5000, 1000] #in Pa
 
     #The following are the lists of means and standard deviations 
 
@@ -162,10 +164,10 @@ def add_ensembles_to_env(env : Environment, num_ensembles : int = 10):
     mean_u : ndarray = mean(a=wind_u, axis = 0)
     mean_v : ndarray= mean(a=wind_v, axis = 0)
     mean_t : ndarray= mean(a=temp, axis = 0)
-    profile_u = []
-    profile_v = []
-    profile_t = []
-    profile_p = []
+    profile_u: list[tuple[float, float]] = []
+    profile_v: list[tuple[float, float]] = []
+    profile_t: list[tuple[float, float]] = []
+    profile_p: list[tuple[float, float]] = []
 
     if len(mean_height) != len(mean_u):
         raise ValueError("NOMADS Data did not return 1:1 values for each height")
@@ -183,7 +185,9 @@ def add_ensembles_to_env(env : Environment, num_ensembles : int = 10):
 
     
     #Set the atmospheric model of the env
-    env.set_atmospheric_model("custom_atmosphere", pressure=profile_p, wind_u=profile_u, wind_v=profile_v, temperature=profile_t)
+    # Typed as Any like custom_wind in atmosphere.py: RocketPy hints wind_u/wind_v as int (default 0)
+    profile: dict[str, Any] = {"pressure": profile_p, "wind_u": profile_u, "wind_v": profile_v, "temperature": profile_t}
+    env.set_atmospheric_model("custom_atmosphere", **profile)
 
     #Use these to append to stochiastic environment
     std_u = std(a=wind_u, axis = 0)
