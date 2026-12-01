@@ -87,8 +87,7 @@ def get_descent_flight_3_DOF(sys : System, site : LaunchSite, date : datetime, a
     #Makes the assumption that the first chute of any deployment system opens at apogee
     apogee = sys.get(0, "deploy_altitude")
 
-    for i in range(1):
-        mass += sys.get(i, "total_mass")
+    mass += sys.get(0, "total_mass")
 
     print(f"mass of rocket is {mass} kg")
 
