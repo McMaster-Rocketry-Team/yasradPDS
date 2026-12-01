@@ -97,16 +97,16 @@ def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int):
     return urls
 
 
-def add_ensembles_to_env():
+def add_ensembles_to_env(env : Environment):
     """
     Appends ensemble data to the specified enviroment
     """
-    urls = _get_grib_GEFS_Ensemble_URLs(datetime.today() + timedelta(days=1), 2)
+    #get GEFS data links
+    urls = _get_grib_GEFS_Ensemble_URLs(env.date)
 
     files = []
-    #This will take a while
+    #This will take a while as NOMADS requests a delay between requests
     for i in range(len(urls)):
-
         #Downloads the Grib files
         path, http = request.urlretrieve(urls[i])
 
@@ -119,21 +119,28 @@ def add_ensembles_to_env():
 
     #Array of ensemble datasets in xarray format
     ensembles = []
-    #This bit needs to be completed
-    lat : int = 48.476151
-    lon : int = -81.330841 % 360
+    
+    
+
+    #Append ensemble data in xarray format
     for i in files:
         ds : xr.Dataset = cfgrib.open_datasets(i, backend_kwargs={"indexpath": ""})
         ensembles.append(ds)
 
+    lat : float = env.latitude
+    lon : float = env.longitude % 360
+
+    #2d arrays of ensemble data
     heights = []
     wind_u = []
     wind_v = []
     temp = []
+    pressures = []
     i : xr.Dataset
     for i in ensembles:
         n : xr.Dataset
         for n in i:
+            #Select the specific region
             sliced = n.sel(latitude = lat, longitude = lon, method = "nearest")
             if "u" in sliced.data_vars:
                 wind_u.append(sliced["u"].values)
@@ -147,15 +154,40 @@ def add_ensembles_to_env():
     #Height mappings for the other matrices
     mean_height = np.mean(a=heights, axis=0)
 
+    #NOMADS measurements correlate pressure levels to height mappings, not height mappings to pressure levels
+    #these are the levels at which NOMADS measures values at, 1000mb, 925mb, 850mb, 700mb, 500mb, 300mb, 250mb, 200mb, 100mb, 50mb, 10mb
+    #Should remain constant
+    pressures = [100000, 92500, 85000, 70000, 50000, 30000, 25000, 20000, 10000, 5000, 1000] #in Pa
+
+    #The following are the lists of means and standard deviations 
+
     #Use these to create environment
     mean_u = np.mean(a=wind_u, axis = 0)
     mean_v = np.mean(a=wind_v, axis = 0)
     mean_t = np.mean(a=temp, axis = 0)
 
-    #Use these to append to stochiastic env
+    profile_u = []
+    profile_v = []
+    profile_t = []
+    profile_p = []
+
+    if len(mean_height) != len(mean_u):
+        raise ValueError("NOMADS Data did not return 1:1 values for each height")
+
+    #Create profiles
+    for i in len(mean_height):
+        profile_u.append((mean_u[i], mean_height[i]))
+        profile_v.append((mean_v[i], mean_height[i]))
+        profile_p.append((pressures[i], mean_height[i]))
+        profile_t.append((mean_t[i], mean_height[i]))
+
+    
+    #Set the atmospheric model of the env
+    env.set_atmospheric_model("custom_atmosphere", pressure=profile_p, wind_u=profile_u, wind_v=profile_v, temperature=profile_t)
+
+    #Use these to append to stochiastic environment
     std_u = np.std(a=wind_u, axis = 0)
     std_v = np.std(a=wind_v, axis = 0)
     std_t = np.std(a=temp, axis = 0)
 
-add_ensembles_to_env()
 
