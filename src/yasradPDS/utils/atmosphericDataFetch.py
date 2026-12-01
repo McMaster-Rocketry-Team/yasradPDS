@@ -2,7 +2,7 @@
 # Nomads API https://docs.nomad-lab.eu/howto/manage/program/download.html
 # Data can be acsessed here https://nomads.ncep.noaa.gov/ 
 #Info on rocketpy's requriements from netCDF4 can be found here https://docs.rocketpy.org/en/latest/notebooks/environment/environment_analysis_EuroC_example.html 
-
+# TODO: GRIB files from earlier runs will be left in %TEMP% => need to delete/clear them
 
 """
 https://nomads.ncep.noaa.gov/info.php?page=opendap_grib_migration - Since NOMAD is depreciating OpenDAP acsess, wed need to use the Grib Filter
@@ -11,6 +11,8 @@ and then convert to NetCDF for rocketpy
 #https://docs.rocketpy.org/en/latest/notebooks/monte_carlo_analysis/monte_carlo_analysis.html 
 #https://docs.rocketpy.org/en/latest/user/environment/3-further/other_apis.html 
 #https://docs.rocketpy.org/en/latest/_modules/rocketpy/environment/environment.html 
+import os
+import tempfile
 from urllib import request
 from netCDF4 import Dataset
 from datetime import datetime, timezone, timedelta
@@ -20,6 +22,7 @@ import cfgrib
 from time import sleep
 from typing import Any, cast
 from numpy import std, ndarray, mean
+import numpy as np
 
 def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int) -> list[str]:
     """
@@ -38,7 +41,7 @@ def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int) -> list[st
     date = date.astimezone(timezone.utc)
     if(date - init_time >  timedelta(hours = 360)):
         raise ValueError("date must be within the next 14 days of current UTC time, otherwise ensemble data does not exist")
-    if(date < datetime.today().astimezone(timezone.utc)):
+    if (date < init_time): # date < datetime.today().astimezone(timezone.utc) will always fail => by the time the check runs, that moment is slightly in the past
         raise ValueError("Getting past forecast data is currently unsupported")
     if(num_ensembles > 31):
         raise ValueError("NOAA GEFS 0.5° only has 31 Ensemble Members")
@@ -74,9 +77,11 @@ def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int) -> list[st
     # The day
     date_part = init_cycle_time.strftime("%Y%m%d")
 
-    delta = date - init_cycle_time - timedelta(hours=cycle_hour)
+    # init_cycle_time already includes cycle_hour, so this is hours since the cycle started
+    delta = date - init_cycle_time
     forecast_hours = delta.total_seconds() / 3600
-    hour = int(round(forecast_hours / 3) * 3)
+    step = 3 if forecast_hours <= 240 else 6 # f240 GEFs publishes every 6h past day 10 (24 * 10), so rounding to 3h can request a file that doesn't exist
+    hour = int(round(forecast_hours / step) * step)
 
 
     urls: list[str] = []
@@ -93,7 +98,7 @@ def _get_grib_GEFS_Ensemble_URLs(date: datetime, num_ensembles : int) -> list[st
         )
 
         urls.append(url)
-    print(urls[0])
+    # print(urls[0])
     return urls
 
 
@@ -108,27 +113,25 @@ def add_ensembles_to_env(env : Environment, num_ensembles : int = 10) -> None:
     #get GEFS data links
     urls = _get_grib_GEFS_Ensemble_URLs(env.datetime_date, num_ensembles)
 
-    files: list[str] = []
-    #This will take a while as NOMADS requests a delay between requests
-    for url in urls:
-        #Downloads the Grib files
-        path, _ = request.urlretrieve(url)
-
-        #A Delay between requests is requested by NOMAD
-        sleep(2)
-        files.append(path)
-    #Need to add file cleanup, as current files are stored in a temp folder location
-    
-
     #Array of ensemble datasets in xarray format
     #Each file opens as a list of datasets (cfgrib splits them by level type)
     ensembles: list[list[xr.Dataset]] = []
 
+    # Download into a folder that is deleted afterwards. load() reads each file into memory and
+    # close() releases it, so Windows allows the folder to be removed.
+    # Opt in to xarray's new merge defaults (silences cfgrib's FutureWarning; GEFS output is identical either way)
+    with tempfile.TemporaryDirectory() as tmp, xr.set_options(use_new_combine_kwarg_defaults=True):
+        #This will take a while as NOMADS requests a delay between requests
+        for i, url in enumerate(urls):
+            #Downloads the Grib files
+            path, _ = request.urlretrieve(url, os.path.join(tmp, f"member{i:02d}.grib2"))
+            member = cfgrib.open_datasets(path, backend_kwargs={"indexpath": ""})
+            ensembles.append([ds.load() for ds in member])
+            for ds in member:
+                ds.close()
 
-
-    #Append ensemble data in xarray format
-    for file in files:
-        ensembles.append(cfgrib.open_datasets(file, backend_kwargs={"indexpath": ""}))
+            #A Delay between requests is requested by NOMAD
+            sleep(2)
 
     lat : float = cast(float, env.latitude)
     lon : float = env.longitude % 360
@@ -179,7 +182,8 @@ def add_ensembles_to_env(env : Environment, num_ensembles : int = 10) -> None:
         profile_p.append((mean_height[i], pressures[i]))
 
     #0.5 degree gefs ensemble doesn't contain temp data at the 300mb level (5th element)
-    mean_height = mean_height[0:5] + mean_height[6:]
+    if len(mean_t) != len(mean_height): # avoid pairing temperatures with the wrong height above 300mb
+        mean_height = np.delete(mean_height, 5)
     for i in range(len(mean_height)):
         profile_t.append((mean_height[i],mean_t[i] ))
 

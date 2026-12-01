@@ -3,7 +3,6 @@
 # NOTE: Environment functions (env.density(h), env.wind_velocity_x(h), ...)
 # take height ASL. Stage.deploy_altitude and RocketPy parachute
 # trigger heights are AGL. Convert with asl(env, h) before lookups.
-# NOTE: Removed RocketPy ensemble since its dataset is disabled. Can make our own ensemble if we have our own dataset.
 
 import math
 from dataclasses import dataclass
@@ -90,10 +89,21 @@ def forecast(site: LaunchSite, date: datetime, source: str = "GFS") -> Environme
     env.set_atmospheric_model(type="Forecast", file=source)
     return env
 
+def ensemble(site: LaunchSite, date: datetime, num_ensembles: int = 10) -> Environment:
+    """
+    Currently using the NOMADS GEFs (check atmosphericDataFetch.py), requires internet,
+    must be within 14 days.
+    """
+    env = _base(site, date)
+    from yasradPDS.utils.atmosphericDataFetch import add_ensembles_to_env
+    add_ensembles_to_env(env, num_ensembles)
+    return env
+
 _MODELS: dict[str, Callable[..., Environment]] = {
     "standard": standard,
     "custom": custom_wind,
     "forecast": forecast,
+    "ensemble": ensemble
 }
 
 def build(site: LaunchSite, model: str = "standard", **kwargs) -> Environment:
