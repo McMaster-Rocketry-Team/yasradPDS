@@ -129,16 +129,11 @@ def sim(params, times, swing_deg=0.0, wind=(0.0, 0.0, 0.0),
     rocket_start = length * np.array([np.sin(angle), 0.0, -np.cos(angle)])
 
     total_mass = params.canopy_mass + params.rocket_mass
-    terminal_speed = np.sqrt(
-        2 * total_mass * params.gravity / (params.air_density * params.drag_area)
-    )
-    start_velocity = _wind_at(0.0, wind, gust, gust_period) + np.array(
-        [0.0, 0.0, -terminal_speed]
-    )
+    terminal_speed = np.sqrt(2 * total_mass * params.gravity / (params.air_density * params.drag_area))
 
-    initial_state = np.concatenate(
-        (canopy_start, start_velocity, rocket_start, start_velocity)
-    )
+    start_velocity = _wind_at(0.0, wind, gust, gust_period) + np.array([0.0, 0.0, -terminal_speed])
+    
+    initial_state = np.concatenate((canopy_start, start_velocity, rocket_start, start_velocity))
 
     def line_loads(t, state):
         canopy_pos, canopy_vel, rocket_pos, rocket_vel = state.reshape(4, 3)
