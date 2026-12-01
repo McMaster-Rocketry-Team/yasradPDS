@@ -190,7 +190,3 @@ def add_ensembles_to_env(env : Environment, num_ensembles : int = 10):
     std_v = std(a=wind_v, axis = 0)
     std_t = std(a=temp, axis = 0)
 
-
-env = Environment(date = datetime.today() + timedelta(days=1), latitude = 48.4761, longitude=-81.330841, timezone="EST", max_expected_height=30000)
-add_ensembles_to_env(env, 3)
-env.info()
