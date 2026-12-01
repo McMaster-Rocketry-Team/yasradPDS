@@ -1,11 +1,14 @@
 # 2 dof pendulum for shroud line stiffness
 from scipy.integrate import solve_ivp
 import numpy as np
+import numpy.typing as npt
 import math
 from yasradPDS.systems.system import UnknownValueError, System
 from yasradPDS.utils.constants import PhysicalConstants
 from dataclasses import dataclass
 #this is just a general idea for now simulation Parameters are 100% going to change as we scale things
+
+Vec = npt.NDArray[np.float64]  # float array; vectors are (x, y, z), z up
 
 
 @dataclass
@@ -29,7 +32,7 @@ def build_simulation_params(
     """Read stage values and use the supplied suspension length in metres."""
     if canopy_mass is None:
         try:
-            canopy_mass = system.get(stage, "canopy_mass")
+            canopy_mass = float(system.get(stage, "canopy_mass"))
         except UnknownValueError as error:
             raise ValueError("Supply canopy_mass in kilograms for this stage.") from error
     rocket_mass = system.get(stage, "total_mass")
@@ -54,12 +57,12 @@ def build_simulation_params(
     )
 
 
-def suspension_geometry(canopy_pos, rocket_pos):
+def suspension_geometry(canopy_pos: npt.ArrayLike, rocket_pos: npt.ArrayLike) -> tuple[float, Vec]:
     canopy_pos = np.asarray(canopy_pos, dtype=float)
     rocket_pos = np.asarray(rocket_pos, dtype=float)
 
     displacement = rocket_pos - canopy_pos
-    length = np.linalg.norm(displacement)
+    length = float(np.linalg.norm(displacement))
 
     if length == 0:
         raise ValueError("Canopy and rocket positions must be different.")
@@ -67,7 +70,7 @@ def suspension_geometry(canopy_pos, rocket_pos):
     return length, displacement / length
 
 
-def canopy_drag(canopy_velocity, wind, air_density, drag_area):
+def canopy_drag(canopy_velocity: npt.ArrayLike, wind: npt.ArrayLike, air_density: float, drag_area: float) -> Vec:
     #calculates canopy drag vector
     canopy_velocity = np.asarray(canopy_velocity, dtype=float)
     wind = np.asarray(wind, dtype=float)
@@ -78,15 +81,15 @@ def canopy_drag(canopy_velocity, wind, air_density, drag_area):
 
     return force_drag
 
-def suspension_tension(length, n, relative_velocity, drag, canopy_mass, rocket_mass):
-    speed_squared = np.dot(relative_velocity, relative_velocity)
+def suspension_tension(length: float, n: Vec, relative_velocity: Vec, drag: Vec, canopy_mass: float, rocket_mass: float) -> float:
+    speed_squared = float(np.dot(relative_velocity, relative_velocity))
     inward_acceleration = speed_squared / length
-    drag_acceleration_along_line = np.dot(n, drag) / canopy_mass
+    drag_acceleration_along_line = float(np.dot(n, drag)) / canopy_mass
     inverse_mass_sum = 1/canopy_mass + 1/rocket_mass
 
     return (inward_acceleration - drag_acceleration_along_line) / inverse_mass_sum
 
-def body_accelerations(n, tension, drag, canopy_mass, rocket_mass, gravity):
+def body_accelerations(n: npt.ArrayLike, tension: float, drag: npt.ArrayLike, canopy_mass: float, rocket_mass: float, gravity: float) -> tuple[Vec, Vec]:
     """Return the canopy and rocket accelerations in m/s²."""
     gravity_vector = np.array([0.0, 0.0, -gravity])
     drag = np.asarray(drag, dtype=float)
@@ -100,7 +103,7 @@ def body_accelerations(n, tension, drag, canopy_mass, rocket_mass, gravity):
 
     return canopy_acceleration, rocket_acceleration
 
-def _wind_at(t, wind, gust, gust_period):
+def _wind_at(t: npt.ArrayLike, wind: npt.ArrayLike, gust: npt.ArrayLike | None, gust_period: float) -> Vec:
     """Wind vector at time t. A constant wind moves both bodies together and cannot change the relative
     swing angle, so `gust` supplies the time-varying part that perturbs the
     system. `gust` is a vector amplitude; the fluctuation is sinusoidal.
@@ -116,8 +119,9 @@ def _wind_at(t, wind, gust, gust_period):
     return wind + gust * np.sin(phase)[..., None]
 
 
-def sim(params, times, swing_deg=0.0, wind=(0.0, 0.0, 0.0),
-        gust=None, gust_period=3.0):
+def sim(params: MainSwingParams, times: npt.ArrayLike, swing_deg: float = 0.0,
+        wind: npt.ArrayLike = (0.0, 0.0, 0.0), gust: npt.ArrayLike | None = None,
+        gust_period: float = 3.0) -> tuple[Vec, Vec, Vec, Vec]:
     """Simulate the canopy/rocket pendulum. swing_deg sets the initial angle. A steady `wind` only translates the
     system, so use `gust` (a vector amplitude in m/s) to drive the swing.
     """
@@ -135,7 +139,7 @@ def sim(params, times, swing_deg=0.0, wind=(0.0, 0.0, 0.0),
     
     initial_state = np.concatenate((canopy_start, start_velocity, rocket_start, start_velocity))
 
-    def line_loads(t, state):
+    def line_loads(t: float, state: Vec) -> tuple[Vec, Vec, float]:
         canopy_pos, canopy_vel, rocket_pos, rocket_vel = state.reshape(4, 3)
         _, n = suspension_geometry(canopy_pos, rocket_pos)
         drag = canopy_drag(
@@ -148,7 +152,7 @@ def sim(params, times, swing_deg=0.0, wind=(0.0, 0.0, 0.0),
         )
         return n, drag, tension
 
-    def rhs(t, state):
+    def rhs(t: float, state: Vec) -> Vec:
         _, canopy_vel, _, rocket_vel = state.reshape(4, 3)
         n, drag, tension = line_loads(t, state)
         canopy_accel, rocket_accel = body_accelerations(
@@ -156,11 +160,12 @@ def sim(params, times, swing_deg=0.0, wind=(0.0, 0.0, 0.0),
         )
         return np.concatenate((canopy_vel, canopy_accel, rocket_vel, rocket_accel))
 
-    def slack_event(t, state):
+    def slack_event(t: float, state: Vec) -> float:
         return line_loads(t, state)[2]
 
-    slack_event.terminal = True
-    slack_event.direction = -1
+    # solve_ivp reads these attributes off the event function
+    slack_event.terminal = True  # type: ignore[attr-defined]
+    slack_event.direction = -1  # type: ignore[attr-defined]
 
     result = solve_ivp(
         rhs, (times[0], times[-1]), initial_state, t_eval=times,
@@ -183,13 +188,14 @@ def sim(params, times, swing_deg=0.0, wind=(0.0, 0.0, 0.0),
     return result.t, canopy_positions, rocket_positions, swing_angles
 
 
-def stability_metrics(times, swing, threshold_deg=1.0):
+def stability_metrics(times: npt.ArrayLike, swing: npt.ArrayLike, threshold_deg: float = 1.0) -> dict[str, float | None]:
     """Summarize the swing response: peaks, residual motion and settling time."""
     times = np.asarray(times, dtype=float)
     swing = np.asarray(swing, dtype=float)
     abs_swing = np.abs(swing)
 
     above = np.flatnonzero(abs_swing > threshold_deg)
+    settling_time: float | None
     if above.size == 0:
         settling_time = 0.0
     elif above[-1] == len(times) - 1:
