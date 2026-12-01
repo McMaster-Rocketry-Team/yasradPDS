@@ -26,7 +26,7 @@ def build_simulation_params(
     suspension_length: float,
     canopy_mass: float | None = None,
 ) -> MainSwingParams:
-    """Read stage values and use the supplied taut suspension length in metres."""
+    """Read stage values and use the supplied suspension length in metres."""
     if canopy_mass is None:
         try:
             canopy_mass = system.get(stage, "canopy_mass")
@@ -68,6 +68,7 @@ def suspension_geometry(canopy_pos, rocket_pos):
 
 
 def canopy_drag(canopy_velocity, wind, air_density, drag_area):
+    #calculates canopy drag vector
     canopy_velocity = np.asarray(canopy_velocity, dtype=float)
     wind = np.asarray(wind, dtype=float)
 
@@ -99,9 +100,28 @@ def body_accelerations(n, tension, drag, canopy_mass, rocket_mass, gravity):
 
     return canopy_acceleration, rocket_acceleration
 
-def sim(params, times, swing_deg=0.0, wind=(0.0, 0.0, 0.0)):
-    times = np.asarray(times, dtype=float)
+def _wind_at(t, wind, gust, gust_period):
+    """Wind vector at time t. A constant wind moves both bodies together and cannot change the relative
+    swing angle, so `gust` supplies the time-varying part that perturbs the
+    system. `gust` is a vector amplitude; the fluctuation is sinusoidal.
+    """
     wind = np.asarray(wind, dtype=float)
+    t = np.asarray(t, dtype=float)
+    if gust is None:
+        return wind if t.ndim == 0 else np.broadcast_to(wind, t.shape + (3,))
+    if gust_period <= 0:
+        raise ValueError("gust_period must be greater than zero.")
+    gust = np.asarray(gust, dtype=float)
+    phase = 2.0 * np.pi * t / gust_period
+    return wind + gust * np.sin(phase)[..., None]
+
+
+def sim(params, times, swing_deg=0.0, wind=(0.0, 0.0, 0.0),
+        gust=None, gust_period=3.0):
+    """Simulate the canopy/rocket pendulum. swing_deg sets the initial angle. A steady `wind` only translates the
+    system, so use `gust` (a vector amplitude in m/s) to drive the swing.
+    """
+    times = np.asarray(times, dtype=float)
     length = params.suspension_length
 
     angle = np.radians(swing_deg)
@@ -112,16 +132,21 @@ def sim(params, times, swing_deg=0.0, wind=(0.0, 0.0, 0.0)):
     terminal_speed = np.sqrt(
         2 * total_mass * params.gravity / (params.air_density * params.drag_area)
     )
-    start_velocity = wind + np.array([0.0, 0.0, -terminal_speed])
+    start_velocity = _wind_at(0.0, wind, gust, gust_period) + np.array(
+        [0.0, 0.0, -terminal_speed]
+    )
 
     initial_state = np.concatenate(
         (canopy_start, start_velocity, rocket_start, start_velocity)
     )
 
-    def line_loads(state):
+    def line_loads(t, state):
         canopy_pos, canopy_vel, rocket_pos, rocket_vel = state.reshape(4, 3)
         _, n = suspension_geometry(canopy_pos, rocket_pos)
-        drag = canopy_drag(canopy_vel, wind, params.air_density, params.drag_area)
+        drag = canopy_drag(
+            canopy_vel, _wind_at(t, wind, gust, gust_period),
+            params.air_density, params.drag_area,
+        )
         tension = suspension_tension(
             length, n, rocket_vel - canopy_vel, drag,
             params.canopy_mass, params.rocket_mass,
@@ -130,21 +155,21 @@ def sim(params, times, swing_deg=0.0, wind=(0.0, 0.0, 0.0)):
 
     def rhs(t, state):
         _, canopy_vel, _, rocket_vel = state.reshape(4, 3)
-        n, drag, tension = line_loads(state)
+        n, drag, tension = line_loads(t, state)
         canopy_accel, rocket_accel = body_accelerations(
             n, tension, drag, params.canopy_mass, params.rocket_mass, params.gravity
         )
         return np.concatenate((canopy_vel, canopy_accel, rocket_vel, rocket_accel))
 
     def slack_event(t, state):
-        return line_loads(state)[2]
+        return line_loads(t, state)[2]
 
     slack_event.terminal = True
     slack_event.direction = -1
 
     result = solve_ivp(
         rhs, (times[0], times[-1]), initial_state, t_eval=times,
-        events=slack_event, rtol=1e-8, atol=1e-10,
+        events=slack_event, rtol=1e-10, atol=1e-12,
     )
     if not result.success:
         raise RuntimeError(result.message)
@@ -163,17 +188,69 @@ def sim(params, times, swing_deg=0.0, wind=(0.0, 0.0, 0.0)):
     return result.t, canopy_positions, rocket_positions, swing_angles
 
 
+def stability_metrics(times, swing, threshold_deg=1.0):
+    """Summarize the swing response: peaks, residual motion and settling time."""
+    times = np.asarray(times, dtype=float)
+    swing = np.asarray(swing, dtype=float)
+    abs_swing = np.abs(swing)
+
+    above = np.flatnonzero(abs_swing > threshold_deg)
+    if above.size == 0:
+        settling_time = 0.0
+    elif above[-1] == len(times) - 1:
+        #still moving at the end of the run
+        settling_time = None  
+    else:
+        settling_time = float(times[above[-1] + 1])
+
+    tail = abs_swing[max(0, int(0.8 * len(abs_swing))):]
+    return {
+        "initial_deg": float(swing[0]),
+        "max_deg": float(abs_swing.max()),
+        "final_deg": float(abs_swing[-1]),
+        "residual_rms_deg": float(np.sqrt(np.mean(tail**2))),
+        "settling_time_s": settling_time,
+    }
+
+
 if __name__ == "__main__":
     from matplotlib import pyplot as plt
-    from yasradPDS.interface.cli import _load_system
+    from yasradPDS.interface.cli import DEFAULT_CONFIG, _load_system
 
-    _, system = _load_system("system.json")
-    # The sample leaves these values unknown. Use illustrative inputs for this run.
+    _, system = _load_system(DEFAULT_CONFIG)
+    #the sample leaves these values unknown. Use illustrative inputs for this run.
     params = build_simulation_params(system, stage=1, canopy_mass=1.0, suspension_length=2.0)
 
-    t, _, _, swing = sim(params, np.linspace(0, 15, 301), swing_deg=70 ,(5.0,4.0,3.0))
-    plt.plot(t, swing)
-    plt.title("Illustrative main parachute swing")
-    plt.xlabel("Time (s)")
-    plt.ylabel("Swing angle (degrees)")
+    #change these to explore the stability.
+    SWING_DEG = 0.0
+    WIND = (3.0, 4.0, 3.0)     
+    GUST = (1.0, 0.0, 0.0)    
+    GUST_PERIOD = 2.8          
+
+    t = np.linspace(0, 15, 301)
+    times, _, _, swing = sim(
+        params, t, swing_deg=SWING_DEG, wind=WIND,
+        gust=GUST, gust_period=GUST_PERIOD,
+    )
+    if len(times) < len(t):
+        print(f"Line went slack at t={times[-1]:.2f} s; simulation stopped early.")
+
+    print("Stability metrics:")
+    for name, value in stability_metrics(times, swing).items():
+        print(f"  {name}: {value}")
+
+    fig, (ax_swing, ax_wind) = plt.subplots(2, 1, sharex=True, figsize=(8, 6))
+
+    ax_swing.plot(times, swing)
+    ax_swing.axhline(0.0, color="black", linewidth=0.8)
+    ax_swing.set_ylabel("Swing angle (degrees)")
+    ax_swing.set_title("Illustrative main parachute swing")
+    ax_swing.grid(True)
+
+    ax_wind.plot(times, _wind_at(times, WIND, GUST, GUST_PERIOD)[:, 0], color="tab:orange")
+    ax_wind.set_xlabel("Time (s)")
+    ax_wind.set_ylabel("Wind x (m/s)")
+    ax_wind.grid(True)
+
+    fig.tight_layout()
     plt.show()
