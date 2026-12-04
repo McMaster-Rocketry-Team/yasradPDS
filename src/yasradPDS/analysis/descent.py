@@ -10,21 +10,11 @@ from matplotlib import pyplot as plt
 
 
 import numpy as np
-
+from yasradPDS.config.defaults import(
+    ROCKET_RADIUS,
+    RAIL_LENGTH
+)
 #For the assumption that the rocket is a point mass, Radius only needs to be non zero for the analysis to run and the rest don't matter
-ROCKET_MAX_RADIUS : float = 1 #m
-ROCKET_BURN_CD = 0 
-ROCKET_OFF_CD = 0
-COM_NO_MOTOR = 0 #Distance from rocket coordinate system orgin
-
-#For a pure descent test, these are ignored, but still needed to create descent objects
-RAIL_LENGTH : float = 1 # RocketPy doesn't accept <= 0 for rail_length
-RAIL_INCLINATION : float = 0
-
-
-#Apogee, Where the rocket descends from
-APOGEE = 10000
-#For a pure descent from apogee
 
 
 
@@ -93,11 +83,11 @@ def get_descent_flight_3_DOF(sys : System, site : LaunchSite, date : datetime, a
 
     #Create rocket
     rocket : PointMassRocket = PointMassRocket(
-        radius = ROCKET_MAX_RADIUS,
+        radius = ROCKET_RADIUS,
         mass= mass,
-        center_of_mass_without_motor=COM_NO_MOTOR,
-        power_off_drag=ROCKET_OFF_CD,
-        power_on_drag=ROCKET_BURN_CD
+        center_of_mass_without_motor=0,
+        power_off_drag=0,
+        power_on_drag=0
     )
 
 
