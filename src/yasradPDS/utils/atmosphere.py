@@ -90,6 +90,14 @@ def forecast(site: LaunchSite, date: datetime, source: str = "GFS") -> Environme
     env.set_atmospheric_model(type="Forecast", file=source)
     return env
 
+def ensemble_forecast(site : LaunchSite, date: datetime, source : str = "gfs05"):
+    """
+    Real ensemble forecast. Needs network, date must be within 7 days of today. Used for rocketpy's monte carlo simulation
+    """
+    env = _base(site, date)
+    env.set_atmospheric_model(type="open_meteo_ensemble", file="gfs05")
+    return env
+
 _MODELS: dict[str, Callable[..., Environment]] = {
     "standard": standard,
     "custom": custom_wind,
