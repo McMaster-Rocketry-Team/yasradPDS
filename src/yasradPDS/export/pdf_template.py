@@ -27,6 +27,9 @@ def export_pdf(sys : System, stage : int, file_name : str, preview : bool = Fals
             pdf.save(file_name + ".pdf")
         else:
             pdf.save(file_name)
+
+    if preview:
+        pass   
     pdf.close()
 
 
