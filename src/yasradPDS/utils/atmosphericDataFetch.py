@@ -2,11 +2,12 @@
 # Nomads API https://docs.nomad-lab.eu/howto/manage/program/download.html
 # Data can be acsessed here https://nomads.ncep.noaa.gov/ 
 #Info on rocketpy's requriements from netCDF4 can be found here https://docs.rocketpy.org/en/latest/notebooks/environment/environment_analysis_EuroC_example.html 
+"""Out dated, rocketpy v1.14 removes the need for this with Open Meteo"""
+
 
 
 """
-https://nomads.ncep.noaa.gov/info.php?page=opendap_grib_migration - Since NOMAD is depreciating OpenDAP acsess, wed need to use the Grib Filter
-and then convert to NetCDF for rocketpy 
+https://nomads.ncep.noaa.gov/info.php?page=opendap_grib_migration 
 """
 #https://docs.rocketpy.org/en/latest/notebooks/monte_carlo_analysis/monte_carlo_analysis.html 
 #https://docs.rocketpy.org/en/latest/user/environment/3-further/other_apis.html 
@@ -150,7 +151,6 @@ def add_ensembles_to_env(env : Environment, num_ensembles : int = 10):
                 temp.append(sliced["t"].values)
 
     #Height mappings for the other matrices
-    mean_height : ndarray = mean(a=heights, axis=0)
     #NOMADS measurements correlate pressure levels to height mappings, not height mappings to pressure levels
     #these are the levels at which NOMADS measures values at, 1000mb, 925mb, 850mb, 700mb, 500mb, 300mb, 250mb, 200mb, 100mb, 50mb, 10mb
     #Should remain constant
@@ -185,8 +185,4 @@ def add_ensembles_to_env(env : Environment, num_ensembles : int = 10):
     #Set the atmospheric model of the env
     env.set_atmospheric_model("custom_atmosphere", pressure=profile_p, wind_u=profile_u, wind_v=profile_v, temperature=profile_t)
 
-    #Use these to append to stochiastic environment
-    std_u = std(a=wind_u, axis = 0)
-    std_v = std(a=wind_v, axis = 0)
-    std_t = std(a=temp, axis = 0)
 
