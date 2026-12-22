@@ -119,6 +119,10 @@ def analysis(run_type, path, site_path):
         from yasradPDS.analysis.descent import descent_analysis
         launch_site, atmosphere, date = _load_site(site_path)
         descent_analysis(system, launch_site, date, atmosphere)
+    elif run_type == "montecarlo":
+        from yasradPDS.analysis.dispersion import dispersion_analysis
+        launch_site, atmosphere, date = _load_site(site_path)
+        dispersion_analysis(system, launch_site, date)
     else:
         raise click.ClickException("montecarlo is not implemented yet")
 
