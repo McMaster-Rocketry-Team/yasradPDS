@@ -18,7 +18,8 @@ from yasradPDS.config.defaults import (
     ROCKET_RADIUS,
     STD_DEPLOYMENT_LAG,
     RAIL_LENGTH,
-    DISPERSION_FILE_PATH
+    DISPERSION_FILE_PATH,
+    SIMULATIONS
     )
 from yasradPDS.systems.system import System
 from yasradPDS.utils.atmosphere import LaunchSite, ensemble_forecast
@@ -32,7 +33,7 @@ from yasradPDS.utils.atmosphere import LaunchSite, ensemble_forecast
 
 def dispersion_analysis(sys : System, site : LaunchSite, date : datetime):
     """Runs rocketpy's monte carlo implementation to generate dispersion graphs"""
-
+    print("Running Monte Carlo Simulation")
 
     #Create objects
     env = ensemble_forecast(site=site, date=date)
@@ -41,9 +42,10 @@ def dispersion_analysis(sys : System, site : LaunchSite, date : datetime):
     rocket : Rocket = Rocket(
         radius=ROCKET_RADIUS,
         mass=sys.get(0, "total_mass"),
-        inertia=(0, 0, 0),
+        inertia=(1, 1, 1),
         power_off_drag=0,
-        power_on_drag=0
+        power_on_drag=0,
+        center_of_mass_without_motor=0
         )
     stoch_rocket = StochasticRocket(rocket=rocket)
 
@@ -70,7 +72,7 @@ def dispersion_analysis(sys : System, site : LaunchSite, date : datetime):
         #Create and add stochiastic chute to stochiastic rocket
         stoch_chute = StochasticParachute(
                 parachute=chute,
-                cd_s = STD_CD_ELLIPSOID,
+                cd_s = STD_CD_ELLIPSOID * sys.get(i, "area"),
                 lag = STD_DEPLOYMENT_LAG
                 )
         stoch_rocket.add_parachute(stoch_chute)
@@ -79,8 +81,8 @@ def dispersion_analysis(sys : System, site : LaunchSite, date : datetime):
         0, #Initial Time
         0, 0, apogee, #x, y, z
         0, 0, 0, #Velocity Components
-        1, 0, 0, 0, #Quaternion Rotations - Irrelevant for 3dof
-        0, 0, 0 #Angular velocities - Irrelevant for 3dof
+        1, 0, 0, 0, #Quaternion Rotations
+        0, 0, 0 #Angular velocities
     ]
 
     flight : Flight = Flight(
@@ -99,7 +101,7 @@ def dispersion_analysis(sys : System, site : LaunchSite, date : datetime):
     )
 
     dispersion.simulate(
-        number_of_simulations=1000,
+        number_of_simulations=SIMULATIONS,
         append=False,
         parallel=True,
         n_workers=2
@@ -110,6 +112,3 @@ def dispersion_analysis(sys : System, site : LaunchSite, date : datetime):
         xlim=(-200, 3500),
         ylim=(-200, 3500)
     )
-
-    
-    pass
