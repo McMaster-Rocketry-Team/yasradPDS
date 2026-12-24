@@ -18,14 +18,17 @@ FILE_PATH : str = ""
 
 #Dummy site values for analyses, these do not affect anything
 RAIL_LENGTH : float = 1 # RocketPy doesn't accept <= 0 for rail_length
-RAIL_INCLINATION : float = 0
+RAIL_INCLINATION : float = 80 #Angle from the horizontal
+RAIL_HEADING : float = 90 #0 degrees is north, 90 degrees is east etc
 
 
 ##MONTE CARLO SPECIFIC STUFF
 
 #The number of simulations the monte carlo analysis runs
-SIMULATIONS : int = 150
+SIMULATIONS : int = 10
 
+#Number of parallel workers for monte carlo dispersion analaysis
+SIMULATION_WORKERS : int = 4
 #Rocket Values for monte carlo analysis
 ROCKET_RADIUS = 5
 

@@ -1,6 +1,6 @@
 # rocketpy monte carlo dispersion analysis
 import datetime
-
+import math
 from rocketpy import Environment, Flight, Function, MonteCarlo, Rocket, SolidMotor, PointMassRocket
 from rocketpy.stochastic import (
     StochasticEnvironment,
@@ -18,8 +18,11 @@ from yasradPDS.config.defaults import (
     ROCKET_RADIUS,
     STD_DEPLOYMENT_LAG,
     RAIL_LENGTH,
+    RAIL_INCLINATION,
+    RAIL_HEADING,
     FILE_PATH,
-    SIMULATIONS
+    SIMULATIONS,
+    SIMULATION_WORKERS
     )
 from yasradPDS.systems.system import System
 from yasradPDS.utils.atmosphere import LaunchSite, ensemble_forecast
@@ -77,9 +80,13 @@ def dispersion_analysis(sys : System, site : LaunchSite, date : datetime):
                 )
         stoch_rocket.add_parachute(stoch_chute)
 
+    apogee_est = apogee /math.tan(math.radians(RAIL_INCLINATION))
+    headingVec : tuple = (math.cos(math.radians(RAIL_HEADING-90)),math.sin(math.radians(RAIL_HEADING-90)))
+
+
     initial_state : list = [
         0, #Initial Time
-        0, 0, apogee, #x, y, z
+        headingVec[0]*apogee_est, headingVec[1]*apogee_est, apogee, #x, y, z
         0, 0, 0, #Velocity Components
         1, 0, 0, 0, #Quaternion Rotations
         0, 0, 0 #Angular velocities
@@ -89,7 +96,8 @@ def dispersion_analysis(sys : System, site : LaunchSite, date : datetime):
         rocket=rocket,
         environment=env,
         rail_length=RAIL_LENGTH,
-        initial_solution=initial_state
+        initial_solution=initial_state,
+        inclination=RAIL_INCLINATION
         )
     stoch_flight = StochasticFlight(flight)
 
@@ -104,14 +112,12 @@ def dispersion_analysis(sys : System, site : LaunchSite, date : datetime):
         number_of_simulations=SIMULATIONS,
         append=False,
         parallel=True,
-        n_workers=4
+        n_workers=SIMULATION_WORKERS
     )
 
 
     dispersion.plots.ellipses(
-        background="satellite",
-        xlim=(-200, 3500),
-        ylim=(-200, 3500)
+        background="satellite"
     )
 
     return dispersion
