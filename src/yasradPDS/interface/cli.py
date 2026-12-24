@@ -69,15 +69,30 @@ def create_system(path, show):
 
 def _load_site(path):
     """Returns (LaunchSite, atmosphere, date) saved by `site`. Older site files without weather keys load as standard/now."""
-    from datetime import datetime
+    from datetime import datetime, timezone
     from yasradPDS.utils.atmosphere import LaunchSite
     data = _load_json(path)
     atmosphere = data.pop("atmosphere", "standard")
     date = data.pop("date", None)
     try:
-        return LaunchSite.from_dict(data), atmosphere, datetime.fromisoformat(date) if date else datetime.now() # if date is not inputted, then default date is when analysis or export is ran
+        return LaunchSite.from_dict(data), atmosphere, datetime.fromisoformat(date) if date else datetime.now(timezone.utc) # if date is not inputted, then default date is when analysis or export is ran; tz-aware, since a naive now() is PC-local time that RocketPy would read as the site's timezone
     except Exception as e: # ValueError, TypeError, or pytz's UnknownTimeZoneError
         raise click.ClickException(f"{path}: {e}")
+
+from contextlib import contextmanager
+@contextmanager
+def _weather_errors(atmosphere):
+    """One-line errors instead of tracebacks when downloaded weather fails (no internet, NOAA not
+    published yet, date out of range). Standard atmosphere is offline, so its errors keep their traceback."""
+    from urllib.error import URLError
+    try:
+        yield
+    except URLError as e: # includes HTTPError, e.g. a 404 for a cycle NOAA hasn't published yet
+        raise click.ClickException(f"Could not download {atmosphere} weather data: {e.reason}. Check your internet connection, or try again later.")
+    except ValueError as e:
+        if atmosphere == "standard":
+            raise
+        raise click.ClickException(f"{atmosphere} atmosphere: {e}")
 
 # Save a LaunchSite for analyses
 @cli.command()
@@ -86,16 +101,16 @@ def _load_site(path):
 @click.option("--longitude", required = True, type = float, help = "deg, + east")
 @click.option("--elevation", required = True, type = float, help = "m ASL")
 @click.option("--timezone", default = "UTC", show_default = True)
-@click.option("--atmosphere", type = click.Choice(["standard", "forecast"]), default = "standard", show_default = True, help = "forecast pulls GFS weather (needs internet)")
-@click.option("--date", type = click.DateTime(["%Y-%m-%d", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M"]), default = None, help = "Launch date/time in the site's timezone, for forecast (default: time of the run). Must be within ~1-2 weeks.")
+@click.option("--atmosphere", type = click.Choice(["standard", "forecast", "ensemble"]), default = "standard", show_default = True, help = "forecast pulls GFS weather; ensemble averages NOAA GEFS members (both need internet)")
+@click.option("--date", type = click.DateTime(["%Y-%m-%d", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M"]), default = None, help = "Launch date/time in the site's timezone, for forecast/ensemble (default: time of the run). Must be within ~1-2 weeks.")
 @click.option("-o", "path", default = DEFAULT_SITE, show_default = True, type = click.Path(dir_okay = False), help = "Where to save the site")
 def site(name, latitude, longitude, elevation, timezone, atmosphere, date, path):
     """Save a launch site (location, ground elevation and weather model) for analysis and export."""
     import json
     from dataclasses import asdict
     from yasradPDS.utils.atmosphere import LaunchSite
-    if date and atmosphere != "forecast":
-        raise click.UsageError("--date only applies with --atmosphere forecast")
+    if date and atmosphere != "forecast" and atmosphere != "ensemble":
+        raise click.UsageError("--date only applies with --atmosphere forecast/ensemble")
     try:
         launch_site = LaunchSite(name, latitude, longitude, elevation, timezone) # validates lat/lon/elevation/timezone
     except Exception as e: # ValueError, or pytz's UnknownTimeZoneError
@@ -109,7 +124,7 @@ def site(name, latitude, longitude, elevation, timezone, atmosphere, date, path)
 
 # Run analyses (plots only; use `export` to save results)
 @cli.command()
-@click.argument("run_type", type = click.Choice(["descent", "montecarlo"]))
+@click.argument("run_type", type = click.Choice(["descent", "montecarlo", "stability"]))
 @click.option("-i", "path", default = DEFAULT_CONFIG, show_default = True, type = click.Path(exists = True, dir_okay = False), help = "Inputs saved by config")
 @click.option("-s", "site_path", default = DEFAULT_SITE, show_default = True, type = click.Path(exists = True, dir_okay = False), help = "Launch site saved by site")
 def analysis(run_type, path, site_path):
@@ -118,9 +133,18 @@ def analysis(run_type, path, site_path):
     if run_type == "descent":
         from yasradPDS.analysis.descent import descent_analysis
         launch_site, atmosphere, date = _load_site(site_path)
-        descent_analysis(system, launch_site, date, atmosphere)
-    else:
+        with _weather_errors(atmosphere):
+            descent_analysis(system, launch_site, date, atmosphere)
+    elif run_type == "montecarlo":
+        # from yasradPDS.analysis.dispersion import _
+        # TODO: import monte carlo function
         raise click.ClickException("montecarlo is not implemented yet")
+    elif run_type == "stability":
+        # from yasradPDS.analysis.stability import _
+        # TODO: import stability function
+        raise click.ClickException("stability is not implemented yet")
+    else:
+        raise click.ClickException("Not a valid analysis.")
 
 # Export results to file
 @cli.command()
@@ -141,7 +165,9 @@ def export(format, path, system_path, site_path):
         from yasradPDS.export.csv_data import descent_csv
         # re-runs the descent without plotting; nothing is cached from `analysis`
         launch_site, atmosphere, date = _load_site(site_path)
-        descent_csv(get_descent_flight_3_DOF(system, launch_site, date, atmosphere), path)
+        with _weather_errors(atmosphere):
+            flight = get_descent_flight_3_DOF(system, launch_site, date, atmosphere)
+        descent_csv(flight, path)
         click.echo(f"Saved descent data to {path}")
     elif format == "dxf":
         from yasradPDS.export.dxf_template import export_dxf
@@ -152,4 +178,3 @@ def export(format, path, system_path, site_path):
         pdf_export(system, 0, path)
     else:
         click.echo(f"Unsupported file type.")
-        # TODO: call export module

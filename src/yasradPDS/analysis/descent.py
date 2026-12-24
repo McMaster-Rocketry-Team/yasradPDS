@@ -4,7 +4,7 @@ import math
 from datetime import date, timedelta, datetime
 from rocketpy import Environment, PointMassRocket, Flight, Rocket
 from yasradPDS.systems.system import System
-from yasradPDS.utils.atmosphere import LaunchSite, forecast, standard
+from yasradPDS.utils.atmosphere import LaunchSite, standard, build
 from yasradPDS.geometries.geometry import Geometry
 from matplotlib import pyplot as plt
 
@@ -59,6 +59,11 @@ def descent_analysis(sys : System, site : LaunchSite, date : datetime, atmospher
     z[0].set_xlabel("Time After Apogee (s)")
     z[0].plot(timeAltitude[:, 0], timeAltitude[:, 1])
     z[0].axhline(descent.env.elevation, color="red", linewidth=0.8, linestyle="--")  # ground; forecast replaces site.elevation with GFS terrain
+    lo, hi = z[0].get_ylim()
+    ticks = [t for t in z[0].get_yticks() if lo <= t <= hi and not np.isclose(t, descent.env.elevation)]
+    z[0].set_yticks(ticks + [descent.env.elevation], labels=[f"{t:g}" for t in ticks] + [f"{descent.env.elevation:.0f}"]) # f"{_:g}" just formats t as a general number (rounded)
+    z[0].get_yticklabels()[-1].set_color("red")  # ground tick color matches the dashed line color
+    z[0].set_ylim(lo, hi)  # set_yticks can widen the view; keep the original
 
     z[1].set_title("Vertical velocity after apogee until impact")
     z[1].set_ylabel("Z - Velocity (m/s, down +ve)")
@@ -111,7 +116,7 @@ def get_descent_flight_3_DOF(sys : System, site : LaunchSite, date : datetime, a
 
         rocket.add_parachute(name=chute_name, cd_s = cd_s, trigger=trigger_altitude, radius=radius, lag= fill_time)
 
-    env : Environment = forecast(site, date) if atmosphere == "forecast" else standard(site)
+    env : Environment = standard(site) if atmosphere == "standard" else build(site, atmosphere, date=date)
     #initial_solution for Flight simulation, we simulate the rocket as if it is not in motion at apogee. Everything 
     initial_state : list = [
     0, #Initial Time
