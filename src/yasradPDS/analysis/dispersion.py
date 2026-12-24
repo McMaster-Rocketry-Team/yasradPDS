@@ -18,7 +18,7 @@ from yasradPDS.config.defaults import (
     ROCKET_RADIUS,
     STD_DEPLOYMENT_LAG,
     RAIL_LENGTH,
-    DISPERSION_FILE_PATH,
+    FILE_PATH,
     SIMULATIONS
     )
 from yasradPDS.systems.system import System
@@ -32,7 +32,7 @@ from yasradPDS.utils.atmosphere import LaunchSite, ensemble_forecast
 
 
 def dispersion_analysis(sys : System, site : LaunchSite, date : datetime):
-    """Runs rocketpy's monte carlo implementation to generate dispersion graphs"""
+    """Runs rocketpy's monte carlo implementation to generate dispersion plots. Returns monte carlo object"""
     print("Running Monte Carlo Simulation")
 
     #Create objects
@@ -94,7 +94,7 @@ def dispersion_analysis(sys : System, site : LaunchSite, date : datetime):
     stoch_flight = StochasticFlight(flight)
 
     dispersion = MonteCarlo(
-        filename=DISPERSION_FILE_PATH,
+        filename=FILE_PATH + "Dispersion",
         environment=stoch_env,
         rocket=stoch_rocket,
         flight=stoch_flight
@@ -104,11 +104,14 @@ def dispersion_analysis(sys : System, site : LaunchSite, date : datetime):
         number_of_simulations=SIMULATIONS,
         append=False,
         parallel=True,
-        n_workers=2
+        n_workers=4
     )
+
 
     dispersion.plots.ellipses(
         background="satellite",
         xlim=(-200, 3500),
         ylim=(-200, 3500)
     )
+
+    return dispersion

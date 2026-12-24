@@ -2,7 +2,7 @@
 # object to CSV files
 
 import numpy as np
-from rocketpy import Flight
+from rocketpy import Flight, MonteCarlo
 
 def descent_csv(descent: Flight, path: str):
     """Writes altitude, vertical velocity and vertical acceleration vs time, one block after another."""
@@ -19,5 +19,7 @@ def descent_csv(descent: Flight, path: str):
         for row in rows:
             f.write(",".join(map(str, row)) + "\n")
 
-def montecarlo_csv():
-    pass
+def montecarlo_csv(dispersion : MonteCarlo, path : str):
+    """Write Monte Carlo Run Outputs to CSV"""
+    dispersion.export_outputs_to_csv(path)
+

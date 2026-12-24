@@ -20,14 +20,15 @@ FILE_PATH : str = ""
 RAIL_LENGTH : float = 1 # RocketPy doesn't accept <= 0 for rail_length
 RAIL_INCLINATION : float = 0
 
+
+##MONTE CARLO SPECIFIC STUFF
+
+#The number of simulations the monte carlo analysis runs
+SIMULATIONS : int = 150
+
 #Rocket Values for monte carlo analysis
 ROCKET_RADIUS = 5
 
 #Default uncertainties for monte carlo analysis
-#CURRENT: Picked a random number to test montecarlo, not representative of real values
-STD_CD_ELLIPSOID = 0.1
-STD_DEPLOYMENT_LAG = 0.5
-
-
-#Monte Carlo Analysis Output save path
-DISPERSION_FILE_PATH : str = "src"
+STD_CD_ELLIPSOID = 0.3 
+STD_DEPLOYMENT_LAG = 0.01 
