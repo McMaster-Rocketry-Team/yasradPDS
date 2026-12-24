@@ -174,7 +174,7 @@ def export(format, path, system_path, site_path):
         from yasradPDS.config.defaults import SEAM_ALLOWANCE as SA
         export_dxf(system.get(0, "gore_outline"), path, allowance_m = SA, preview = True)
     elif format == "pdf":
-        from yasradPDS.export.pdf_template import pdf_export
-        pdf_export(system, 0, path)
+        from yasradPDS.export.pdf_template import export_pdf
+        export_pdf(system, 0, path)
     else:
         click.echo(f"Unsupported file type.")
