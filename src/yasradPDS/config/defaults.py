@@ -11,7 +11,7 @@ POINTS_PER_METER = 1181
 
 SEAM_ALLOWANCE = 0.02 # m
 
-SEMI_ELIPSOID_CD = 1.6
+SEMI_ELLIPSOID_CD = 1.6
 #industry standard for semi-ellipsoid drag coefficient, used for drogue and main parachutes.
 
 FILE_PATH : str = ""

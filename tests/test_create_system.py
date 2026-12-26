@@ -32,6 +32,14 @@ def assert_clean_error(result, message: str):
     assert f"Error: {message}" in result.output, result.output
 
 
+def test_old_geometry_spelling_builds():
+    """Files saved before the semi_ellipsoid spelling fix must still load."""
+    text = SAMPLE.read_text().replace("semi_ellipsoid", "semi_elipsoid")
+    assert "semi_elipsoid" in text
+    result = run_create_system(text)
+    assert result.exit_code == 0, result.output
+
+
 def test_sample_builds():
     inputs = sample()
     result = run_create_system(inputs)
@@ -39,6 +47,28 @@ def test_sample_builds():
     assert result.exit_code == 0, result.output
     assert f"Created system {inputs['name']!r} with 2 stages" in result.output
     assert "[drogue]" in result.output and "[main]" in result.output
+
+
+def test_show_is_readable():
+    output = run_create_system(sample()).output
+    lines = [" ".join(line.split()) for line in output.splitlines()]
+    assert "main_diameter 10 ft (3.05 m)" in lines, output
+    assert "fabric_density 0.066 kg/m^2" in lines, output
+    assert "canopy_mass not calculated" in lines, output
+    assert any(line.startswith("deploy_velocity 25 m/s -> ") for line in lines), output
+    assert "_Line(" not in output and "None" not in output, output
+
+
+def test_drogue_shock_warning():
+    inputs = sample()
+    assert "Warning" not in run_create_system(inputs).output
+    shock = 7.76  # sample drogue's opening shock, N
+    inputs["drogue"]["max_shock_upper"] = shock * 2 * 1.1  # just inside the limit with FOS 2
+    inputs["drogue"]["max_shock_lower"] = shock * 2 * 0.9  # just over it
+    result = run_create_system(inputs)
+    assert result.exit_code == 0, result.output  # warns, doesn't block
+    assert "Warning: drogue opening shock (lower)" in result.output, result.output
+    assert "shock (upper)" not in result.output, result.output
 
 
 def test_bad_inputs_give_clean_error():

@@ -6,7 +6,7 @@ Points and allowances are in metres;
 import ezdxf
 import numpy as np
 import matplotlib.pyplot as plt
-from yasradPDS.geometries.semi_elipsoid import SemiElipsoid
+from yasradPDS.geometries.semi_ellipsoid import SemiEllipsoid
 ##
 
 
@@ -137,7 +137,7 @@ def export_dxf(points: np.ndarray, path: str, allowance_m: float = 0.0, preview:
 
 #test case
 if __name__ == "__main__":
-    geometry = SemiElipsoid()
+    geometry = SemiEllipsoid()
 
     test_points = geometry.getDXFpoints(
         n=8,                  # Number of gores

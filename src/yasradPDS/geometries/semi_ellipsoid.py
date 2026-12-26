@@ -1,21 +1,21 @@
 from .geometry import Geometry, register
 import math
 import numpy as np
-from yasradPDS.config.defaults import POINTS_PER_METER, SEMI_ELIPSOID_CD
+from yasradPDS.config.defaults import POINTS_PER_METER, SEMI_ELLIPSOID_CD
 
 
 
-@register("semi_elipsoid")
-class SemiElipsoid(Geometry):
+@register("semi_ellipsoid")
+class SemiEllipsoid(Geometry):
 
-    # no __init__: a SemiElipsoid holds no dimensions, it is just the solver for
+    # no __init__: a SemiEllipsoid holds no dimensions, it is just the solver for
     # this shape. the dimensions come in through each method call.
 
     def getCD(self) -> float:
         """
         Returns the drag coefficient (Cd) of a semi-ellipsoid parachute
         """
-        return SEMI_ELIPSOID_CD
+        return SEMI_ELLIPSOID_CD
 
     def getDXFpoints(self, n: int, chute_diameter: float, chute_height: float, vent_diameter: float) -> np.ndarray:
         """Return a closed loop of (x, y) points (in meters) outlining one gore,
@@ -40,7 +40,7 @@ class SemiElipsoid(Geometry):
         if not (0 <= V < D):
             raise ValueError("vent diameter must be positive or 0, and < chute diameter")
 
-        #t is confusing to understand; it is a parametrized parameter, it is basically for keeping track of how far along the quarter elipse we are.
+        #t is confusing to understand; it is a parametrized parameter, it is basically for keeping track of how far along the quarter ellipse we are.
         #on a normal quarter circle, t would be the polar angle, but since a isnt b, t is just a parameter
         #on a unit, normal quarter circle, r (from the center axis) would be cos(t), and z (height) would be sin(t), but since a != b, we have to use different formulae, r (from the center axis) is a*cos(t), and z (height off the plane) is b*sin(t)
 

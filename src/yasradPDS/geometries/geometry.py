@@ -50,7 +50,7 @@ class Geometry(ABC):
 class Toroidal(Geometry):
     def getArea(self, chute_diameter: float, vent_diameter: float) -> float:
         pass # if we want to ever do torroidal, we can implement it here,
-             #but for now we don't need it cz we just doing semi-elipsoids
+             #but for now we don't need it cz we just doing semi-ellipsoids
 '''
 
 
@@ -67,6 +67,8 @@ def register(name: str):
     return decorator
 
 def new_geometry(geometry_type: str) -> Geometry:
+    if geometry_type == "semi_elipsoid": # old misspelling, still in previously saved system files
+        geometry_type = "semi_ellipsoid"
     cls = _REGISTRY.get(geometry_type)
     if cls is None:
         raise ValueError(

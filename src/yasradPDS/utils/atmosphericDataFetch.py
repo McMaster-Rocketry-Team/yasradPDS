@@ -2,13 +2,8 @@
 # Nomads API https://docs.nomad-lab.eu/howto/manage/program/download.html
 # Data can be acsessed here https://nomads.ncep.noaa.gov/ 
 #Info on rocketpy's requriements from netCDF4 can be found here https://docs.rocketpy.org/en/latest/notebooks/environment/environment_analysis_EuroC_example.html 
-<<<<<<< HEAD
 """Out dated, rocketpy v1.14 removes the need for this with Open Meteo"""
-
-
-=======
 # TODO: GRIB files from earlier runs will be left in %TEMP% => need to delete/clear them
->>>>>>> 26ddc6b0f465b09d6abc19e9a1c2ef1b009f5432
 
 """
 https://nomads.ncep.noaa.gov/info.php?page=opendap_grib_migration 
@@ -160,6 +155,7 @@ def add_ensembles_to_env(env : Environment, num_ensembles : int = 10) -> None:
                 temp.append(sliced["t"].values)
 
     #Height mappings for the other matrices
+    mean_height : ndarray = mean(a=heights, axis=0)
     #NOMADS measurements correlate pressure levels to height mappings, not height mappings to pressure levels
     #these are the levels at which NOMADS measures values at, 1000mb, 925mb, 850mb, 700mb, 500mb, 300mb, 250mb, 200mb, 100mb, 50mb, 10mb
     #Should remain constant

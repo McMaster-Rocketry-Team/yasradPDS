@@ -1,1 +1,1 @@
-from . import semi_elipsoid
+from . import semi_ellipsoid

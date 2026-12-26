@@ -33,7 +33,7 @@ computed from the knowns when the system is created.
 
 **Input files.** Inputs are saved as JSON, so a design can be reloaded
 and passed between commands. See
-[`src/yasradPDS/config/sample_dual_deploy.json`](src/yasradPDS/config/sample_dual_deploy.json)
+[`src/yasradPDS/config/system.json`](src/yasradPDS/config/system.json)
 for an example.
 
 ```mermaid
@@ -89,7 +89,7 @@ Code is under `src/yasradPDS/`.
 | --- | --- |
 | `utils/` | Constants, unit conversion, atmosphere model, physics (all physics lives here) |
 | `config/` | Default values (`defaults.json`), the code that loads them, and a sample input file |
-| `geometries/` | Canopy shape interface (`Geometry`) and each shape, e.g. semi-ellipsoid (`semi_elipsoid`) |
+| `geometries/` | Canopy shape interface (`Geometry`) and each shape, e.g. semi-ellipsoid (`semi_ellipsoid`) |
 | `systems/` | System interface and the dual-deploy drogue + main system |
 | `analysis/` | RocketPy-assisted descent and opening shock, Monte Carlo dispersion, shroud line stability |
 | `render/` | Time graphs, gore preview, 3D preview, dispersion map |

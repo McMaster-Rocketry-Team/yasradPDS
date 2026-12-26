@@ -1,7 +1,7 @@
 {
   "name": "",
   "drogue": {
-    "geometry": "semi_elipsoid",
+    "geometry": "semi_ellipsoid",
     "gore_count": 6,
     "fabric_density": 0.066,
     "deploy_altitude": 15272.0,
@@ -31,7 +31,7 @@
     "is_existing": false
   },
   "main": {
-    "geometry": "semi_elipsoid",
+    "geometry": "semi_ellipsoid",
     "gore_count": 12,
     "fabric_density": 0.066,
     "deploy_altitude": 1500.0,

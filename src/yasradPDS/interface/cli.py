@@ -52,9 +52,72 @@ def _load_system(path):
     inputs = _to_meters(_load_json(path)) # config is in ft, system calculates in m
     name = inputs.pop("name", "") # System doesn't take name so remove it from the json
     try:
-        return name, new_system("dual_deploy", **inputs)
+        system = new_system("dual_deploy", **inputs)
     except (TypeError, ValueError) as e:
         raise click.ClickException(str(e))
+    _warn_drogue_shock(system)
+    return name, system
+
+def _warn_drogue_shock(system):
+    """Warn if the drogue opens harder than its limit. The solver only enforces this for the main."""
+    fos = system.get(0, "FOS")
+    for side in ("upper", "lower"):
+        actual, maximum = system.get(0, f"actual_shock_{side}"), system.get(0, f"max_shock_{side}")
+        if actual > maximum / fos: # same limit the solver uses for the main
+            click.secho(f"Warning: drogue opening shock ({side}) is {actual:.0f} N, over its limit of {maximum / fos:.0f} N "
+                        f"(max {maximum:.0f} N / safety factor {fos:g})", fg = "yellow", err = True)
+
+UNITS = {"deploy_altitude": "m", "main_diameter": "m", "spill_hole_diameter": "m", "length": "m",
+         "deploy_velocity": "m/s", "target_velocity": "m/s", "mass_upper": "kg", "mass_lower": "kg",
+         "max_shock_upper": "N", "max_shock_lower": "N", "actual_shock_upper": "N", "actual_shock_lower": "N",
+         "break_strength": "N", "fabric_density": "kg/m^2", "density": "kg/m", "area": "m^2",
+         "fill_time": "s", "canopy_mass": "kg"}
+
+def _format_value(name, value) -> str:
+    """One stage or line value, rounded and with units. Lengths entered in ft show ft first."""
+    from numpy import ndarray
+    from yasradPDS.interface.dual_deploy_gui import FT_FIELDS
+    from yasradPDS.systems.system import _Line
+    from yasradPDS.utils.units import convert_ft_m
+    if value is None:
+        return "not calculated"
+    if isinstance(value, ndarray):
+        return f"{len(value)} points"
+    if isinstance(value, _Line):
+        return ", ".join(f"{key} {_format_value(key, v)}" for key, v in vars(value).items())
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if not isinstance(value, (int, float)):
+        return str(value)
+    def number(v): # small values keep 3 significant figures, so 0.066 doesn't become 0.07
+        return f"{v:.2f}".rstrip("0").rstrip(".") if abs(v) >= 1 else f"{v:.3g}"
+    text = f"{number(value)} {UNITS.get(name, '')}".rstrip()
+    return f"{number(convert_ft_m(value, 'ft'))} ft ({text})" if name in FT_FIELDS else text
+
+def _format_system(system, inputs: dict) -> str:
+    """Every stage's values, split into what was entered (inputs, in m) and what wasn't."""
+    from dataclasses import fields
+    from math import isclose
+    from yasradPDS.systems.system import Stage, UnknownValueError
+    out = []
+    for i in range(system.stage_count):
+        stage_name = system.get(i, "name")
+        entered, calculated = [], []
+        for field in fields(Stage):
+            name = field.name
+            if name.startswith("_") or name == "name":
+                continue
+            try:
+                value = system.get(i, name)
+            except UnknownValueError:
+                value = None
+            text = _format_value(name, value)
+            given = inputs[stage_name].get(name)
+            if isinstance(given, (int, float)) and isinstance(value, (int, float)) and not isclose(given, value):
+                text = f"{_format_value(name, given)} -> {text}  (changed by solver)"
+            (calculated if given is None else entered).append(f"    {name:<20} {text}")
+        out += ["", f"[{stage_name}]", "  Entered", *entered, "  Calculated / defaults", *calculated]
+    return "\n".join(out)
 
 # Solves for System
 @cli.command("solve")
@@ -65,7 +128,7 @@ def create_system(path, show):
     name, system = _load_system(path)
     click.echo(f"Created system {name!r} with {system.stage_count} stages")
     if show:
-        click.echo(system)
+        click.echo(_format_system(system, _to_meters(_load_json(path))))
 
 def _load_site(path):
     """Returns (LaunchSite, atmosphere, date) saved by `site`. Older site files without weather keys load as standard/now."""
@@ -155,6 +218,7 @@ def analysis(run_type, path, site_path):
 @click.option("-s", "site_path", default = DEFAULT_SITE, show_default = True, type = click.Path(exists = True, dir_okay = False), help = "Launch site saved by site")
 
 #TODO: must be able to select stage in cli for pdf/dxf export
+#TODO: have a togglable preview for pdf and dxf
 def export(format, path, system_path, site_path):
     """Export results to a file. csv: descent altitude, velocity and acceleration vs time."""
 
